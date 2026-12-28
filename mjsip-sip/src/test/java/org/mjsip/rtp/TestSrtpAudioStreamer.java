@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
+import java.net.BindException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
@@ -20,6 +21,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -67,6 +69,12 @@ class TestSrtpAudioStreamer {
 			sender.halt();
 			receiver.halt();
 
+			// The recording is completed asynchronously, after the receiver has been stopped.
+			rtp.close();
+			rtcp.close();
+			executor.shutdown();
+			assertTrue(executor.awaitTermination(30, TimeUnit.SECONDS));
+
 			SrtpTransform transform = new SrtpTransform(senderKey);
 			ByteArrayOutputStream audio = new ByteArrayOutputStream();
 			for (byte[] packet : rtp._packets) {
@@ -86,10 +94,24 @@ class TestSrtpAudioStreamer {
 
 			// The ports can be used for the next call.
 			for (int port : new int[] { SENDER, SENDER + 1, RECEIVER, RECEIVER + 1 }) {
-				new DatagramSocket(port).close();
+				assertReleased(port);
 			}
 		} finally {
 			executor.shutdownNow();
+		}
+	}
+
+	/** A socket is released, when the thread receiving from it has noticed that it was closed. */
+	private static void assertReleased(int port) throws Exception {
+		long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+		while (true) {
+			try {
+				new DatagramSocket(port).close();
+				return;
+			} catch (BindException ex) {
+				assertTrue(System.nanoTime() < end, "Port not released: " + port);
+				Thread.sleep(20);
+			}
 		}
 	}
 
