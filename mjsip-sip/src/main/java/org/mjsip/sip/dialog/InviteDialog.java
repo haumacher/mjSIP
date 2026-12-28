@@ -303,7 +303,7 @@ public class InviteDialog extends Dialog implements TransactionClientListener, I
 	  * @param target the callee url (optionally with the display name)
 	  * @param from the caller url (optionally with the display name)
 	  * @param contact the contact url (null for default contact)
-	  * @param session_descriptor SDP message body */
+	  * @param session_descriptor SDP message body (null for offer/answer in 2xx/ack) */
 	public void invite(NameAddress target, NameAddress from, NameAddress contact, SdpMessage session_descriptor) {
 		LOG.debug("inside invite(callee,caller,contact,sdp)");
 		if (!statusIs(DialogStatus.D_INIT))
@@ -312,7 +312,7 @@ public class InviteDialog extends Dialog implements TransactionClientListener, I
 		GenericURI request_uri=target.getAddress();
 		String call_id=sip_provider.pickCallId();
 		SipMessage invite = sipMessageFactory.createInviteRequest(request_uri, target, from, contact, call_id,
-				"application/sdp", session_descriptor.toString().getBytes());
+				"application/sdp", offer(session_descriptor));
 		// do invite
 		invite(invite);
 	}
@@ -360,6 +360,17 @@ public class InviteDialog extends Dialog implements TransactionClientListener, I
 	}
 	
 
+	/** The message body offering the given session, or <code>null</code> to let the remote party make
+	  * the offer in its 2xx response, see {@link #confirm2xxWithAnswer(NameAddress, SdpMessage)}. */
+	private byte[] offer(SdpMessage session_descriptor) {
+		if (session_descriptor==null) {
+			invite_offer=false;
+			return null;
+		}
+		return session_descriptor.toString().getBytes();
+	}
+
+
 	/** Starts a new InviteTransactionClient with offer/answer in 2xx/ack
 	  * and initializes the dialog state information. */
 	public void inviteWithoutOffer(NameAddress target, NameAddress from, NameAddress contact) {
@@ -379,7 +390,7 @@ public class InviteDialog extends Dialog implements TransactionClientListener, I
 	/** Re-invites the remote user.
 	  * It starts a new InviteTransactionClient and changes the dialog state information.
 	  * @param contact the contact uri (null for default contact)
-	  * @param session_descriptor SDP body
+	  * @param session_descriptor SDP body (null for offer/answer in 2xx/ack)
 	  */
 	public void reInvite(NameAddress contact, SdpMessage session_descriptor) {
 		LOG.debug("inside reInvite(contact,sdp)");
@@ -387,7 +398,7 @@ public class InviteDialog extends Dialog implements TransactionClientListener, I
 			return;
 		// else
 		SipMessage invite = sipMessageFactory.createInviteRequest(this, "application/sdp",
-				session_descriptor.toString().getBytes());
+				offer(session_descriptor));
 		if (contact!=null) invite.setContactHeader(new ContactHeader(contact));
 		reInvite(invite);
 	}
