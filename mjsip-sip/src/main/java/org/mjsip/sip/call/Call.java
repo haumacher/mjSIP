@@ -278,6 +278,27 @@ public class Call/* extends org.zoolu.util.MonitoredObject*/ {
 		changeState(CallState.C_CLOSED);
 	}
 
+	/**
+	 * Refuses the incoming call.
+	 * 
+	 * @param code
+	 *        See {@link SipResponses}.
+	 */
+	public void refuse(int code) {
+		if (dialog!=null) dialog.refuse(code, null);
+		changeState(CallState.C_CLOSED);
+	}
+
+	/**
+	 * Refuses a modification requested by the remote party, the call is continued unchanged.
+	 * 
+	 * @param code
+	 *        See {@link SipResponses}.
+	 */
+	public void refuseModify(int code) {
+		if (dialog!=null) dialog.refuse(code, null);
+	}
+
 	/** Cancels the outgoing call. */
 	/*public void cancel() {
 		if (dialog!=null) dialog.cancel();

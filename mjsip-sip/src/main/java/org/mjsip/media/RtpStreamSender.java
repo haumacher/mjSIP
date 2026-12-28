@@ -126,7 +126,7 @@ public class RtpStreamSender implements Runnable, RtpControlledSender {
 
 	/** RTP sequence number (SQN) */
 	//int sqn=0;
-	int sqn=Random.nextInt()&0xffff;
+	int sqn=Random.nextInt()&0x7fff; // Note: With SRTP, an overflow must not occur while the first packets may get lost.
 
 	/** RTP timestamp */
 	//long timestamp=0;

@@ -21,4 +21,19 @@ public interface StreamerFactory {
 	 */
 	MediaStreamer createMediaStreamer(Executor executor, FlowSpec flow_spec);
 
+	/**
+	 * Whether the streamers created for the given media type use the encryption given in
+	 * {@link FlowSpec#getSrtp()}.
+	 * 
+	 * <p>
+	 * Otherwise, encrypted media is neither offered nor accepted.
+	 * </p>
+	 * 
+	 * @param mediaType
+	 *        See {@link FlowSpec#getMediaType()}.
+	 */
+	default boolean supportsSrtp(String mediaType) {
+		return false;
+	}
+
 }

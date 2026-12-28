@@ -27,6 +27,7 @@ package org.mjsip.sip.dialog;
 
 import java.util.Hashtable;
 
+import org.mjsip.sdp.SdesOfferAnswerModel;
 import org.mjsip.sip.address.NameAddress;
 import org.mjsip.sip.authentication.DigestAuthentication;
 import org.mjsip.sip.header.AuthenticationHeader;
@@ -345,7 +346,7 @@ public class ExtendedInviteDialog extends org.mjsip.sip.dialog.InviteDialog {
 	  * When an TransactionClientListener goes into the "Terminated" state, receiving a 2xx response  */
 	@Override
 	public void onTransSuccessResponse(TransactionClient t, SipMessage msg) {
-		LOG.trace("inside onTransSuccessResponse({}, {})", t.getTransactionId(), msg);
+		LOG.trace("inside onTransSuccessResponse({}, {})", t.getTransactionId(), SdesOfferAnswerModel.withoutKeys(msg));
 		attempts=0;
 		String method=t.getTransactionMethod();
 		StatusLine status_line=msg.getStatusLine();

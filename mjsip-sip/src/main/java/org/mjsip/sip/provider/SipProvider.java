@@ -31,6 +31,7 @@ import java.util.HashMap;
 import java.util.Hashtable;
 import java.util.Map;
 
+import org.mjsip.sdp.SdesOfferAnswerModel;
 import org.mjsip.sip.address.GenericURI;
 import org.mjsip.sip.address.NameAddress;
 import org.mjsip.sip.address.SipURI;
@@ -1181,7 +1182,7 @@ public class SipProvider implements SipTransportListener {
 	private final void logMessage(String message, String proto, String addr, int port, SipMessage msg) {
 		if (_sipConfig.isLogAllPackets()) {
 			LOG.info("{} {}:{}/{} ({} bytes)\n-----Begin-of-message-----\n{}\n-----End-of-message-----", message, addr,
-					port, proto, msg.getLength(), msg);
+					port, proto, msg.getLength(), SdesOfferAnswerModel.withoutKeys(msg));
 		}
 	}
 

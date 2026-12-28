@@ -48,12 +48,16 @@ public class DispatchingStreamerFactory implements StreamerFactory {
 
 	@Override
 	public MediaStreamer createMediaStreamer(Executor executor, FlowSpec flow_spec) {
-		StreamerFactory factory = _factoryByType.get(flow_spec.getMediaType());
-		if (factory == null) {
-			return _defaultStreamerFactory.createMediaStreamer(executor, flow_spec);
-		}
-		
-		return factory.createMediaStreamer(executor, flow_spec);
+		return factory(flow_spec.getMediaType()).createMediaStreamer(executor, flow_spec);
+	}
+
+	@Override
+	public boolean supportsSrtp(String mediaType) {
+		return factory(mediaType).supportsSrtp(mediaType);
+	}
+
+	private StreamerFactory factory(String mediaType) {
+		return _factoryByType.getOrDefault(mediaType, _defaultStreamerFactory);
 	}
 
 }

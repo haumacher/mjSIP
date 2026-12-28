@@ -57,6 +57,9 @@ public class UAConfig implements UAOptions {
 	@Option(name = "--no-offer", handler = YesNoHandler.class, usage = "Send no offer in response to invite (offer/answer in 2xx/ack).")
 	private boolean _noOffer=false;
 
+	@Option(name = "--srtp", handler = YesNoHandler.class, usage = "Encrypt all media with SRTP, and refuse calls without encryption. Otherwise, media is only encrypted if the remote party offers it.")
+	private boolean _srtp=false;
+
 	@Option(name = "--no-prompt", handler = YesNoHandler.class, usage = "Do not prompt.")
 	private boolean _noPrompt=false;
 
@@ -292,6 +295,16 @@ public class UAConfig implements UAOptions {
 	/** @see #getNoOffer() */
 	public void setNoOffer(boolean noOffer) {
 		this._noOffer = noOffer;
+	}
+
+	@Override
+	public boolean isSrtp() {
+		return _srtp;
+	}
+
+	/** @see #isSrtp() */
+	public void setSrtp(boolean srtp) {
+		this._srtp = srtp;
 	}
 
 	/** Do not use prompt */

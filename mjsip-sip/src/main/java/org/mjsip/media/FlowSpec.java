@@ -1,5 +1,7 @@
 package org.mjsip.media;
 
+import org.mjsip.rtp.SrtpSession;
+
 import java.util.NoSuchElementException;
 
 /** Flow(s) specification.
@@ -78,6 +80,9 @@ public class FlowSpec {
 	private final Direction direction;
 
 	private String _mediaType;
+
+	/** Encryption of the flow, <code>null</code> if it is not encrypted */
+	private final SrtpSession _srtp;
 	
 	/**
 	 * Creates a new {@link FlowSpec}.
@@ -96,12 +101,23 @@ public class FlowSpec {
 	 *        flow direction (Direction.SEND_ONLY, Direction.RECV_ONLY, or Direction.FULL_DUPLEX)
 	 */
 	public FlowSpec(String mediaType, MediaSpec media_spec, int local_port, String remote_addr, int remote_port, Direction direction) {
+		this(mediaType, media_spec, local_port, remote_addr, remote_port, direction, null);
+	}
+
+	/**
+	 * Creates a new {@link FlowSpec} that is encrypted.
+	 * 
+	 * @param srtp
+	 *        See {@link #getSrtp()}.
+	 */
+	public FlowSpec(String mediaType, MediaSpec media_spec, int local_port, String remote_addr, int remote_port, Direction direction, SrtpSession srtp) {
 		_mediaType = mediaType;
 		this.media_spec=media_spec;
 		this.local_port=local_port;
 		this.remote_addr=remote_addr;
 		this.remote_port=remote_port;
 		this.direction=direction;
+		_srtp = srtp;
 	}
 
 	/**
@@ -138,9 +154,21 @@ public class FlowSpec {
 		return direction;
 	}
 
+	/**
+	 * The encryption to use for sending and receiving packets, <code>null</code> if the flow is not
+	 * encrypted.
+	 * 
+	 * <p>
+	 * A streamer that does not support encryption must not process an encrypted flow.
+	 * </p>
+	 */
+	public SrtpSession getSrtp() {
+		return _srtp;
+	}
+
 	@Override
 	public String toString() {
 		return getMediaType() + " " + getMediaSpec() + ": " + getLocalPort() + " " + getDirection().arrow() + " "
-				+ getRemoteAddress() + ":" + getRemotePort();
+				+ getRemoteAddress() + ":" + getRemotePort() + (_srtp == null ? "" : " " + _srtp);
 	}
 }

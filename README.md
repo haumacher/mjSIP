@@ -111,6 +111,18 @@ This library was forked from version 1.8 distributed at http://mjsip.org/. Since
 * Added audio filter for silence stripping.
 * Added IPv6 support.
 * Added Java module support.
+* Added media encryption with `SRTP`, see below.
+
+## Encrypted media
+
+Audio is encrypted with `SRTP` (RFC 3711), if the remote party offers it. With the option `--srtp yes` (`srtp=yes` in 
+the configuration file), encryption is offered in outgoing calls, and calls without encryption are refused. 
+
+* Supported are the algorithms `AES_CM_128_HMAC_SHA1_80` and `AES_CM_128_HMAC_SHA1_32`, with keys exchanged in the `SDP` 
+  message (`SDES`, RFC 4568). A key exchange with `DTLS` (`WebRTC`) is not supported.
+* The keys are part of the `SIP` messages. They are only secret, if these are transmitted with `TLS`.
+* A custom `StreamerFactory` must use the sockets created by `FlowSpec.getSrtp()` and announce that by overriding 
+  `supportsSrtp()`. Otherwise, encrypted media is neither offered nor accepted.
 
 ## License
 
