@@ -94,10 +94,6 @@ public class MediaGw implements SymmetricUdpRelayListener {
 		LOG.debug("inside processSessionDescriptor()");
 		
 		SdpMessage sdp=new SdpMessage(msg.getStringBody());
-		String dest_addr=sdp.getConnection().getAddress();
-		// substitute 0.0.0.0 with 127.0.0.1
-		if (dest_addr.equals("0.0.0.0")) dest_addr="127.0.0.1";
-		
 		String masq_addr=sbc_profile.mediaAddr;
 
 		//String[] media={ "audio" };
@@ -116,6 +112,9 @@ public class MediaGw implements SymmetricUdpRelayListener {
 			MediaField mediaField=media_descriptor.getMediaField();
 			mediaTypes[i]=mediaField.getMediaType();
 			int dest_port=mediaField.getPort();
+			String dest_addr=sdp.getConnection(media_descriptor).getAddress();
+			// substitute 0.0.0.0 with 127.0.0.1
+			if (dest_addr.equals("0.0.0.0")) dest_addr="127.0.0.1";
 						
 			String key=call_id+"-"+leg+"-"+mediaTypes[i];
 			LOG.info("media-id: {}", key);

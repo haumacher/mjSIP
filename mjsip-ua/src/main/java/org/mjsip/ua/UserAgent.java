@@ -297,7 +297,6 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 		
 		// select the media direction (send_only, recv_ony, fullduplex)
 		FlowSpec.Direction dir = _config.getDirection();
-		String remote_address=remoteSdp.getConnection().getAddress();
 		// for each media
 		
 		Vector<MediaDescriptor> remoteCopy = VectorUtils.copy(remoteMedia);
@@ -307,6 +306,7 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 			MediaDescriptor remoteDescriptor = MediaDescriptor.withType(remoteCopy, mediaType);
 			remoteCopy.remove(remoteDescriptor);
 			
+			String remote_address=remoteSdp.getConnection(remoteDescriptor).getAddress();
 			FlowSpec flow_spec = buildFlowSpec(mediaType, remoteDescriptor, matchingDescriptor, dir, remote_address);
 			if (flow_spec == null) {
 				continue;

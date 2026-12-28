@@ -292,7 +292,7 @@ public class SipMangler {
 	
 		SdpMessage sdp=msg.getSdpBody();
 		ConnectionField newConn = mapConnection(sdp.getConnection(), masq_addr);
-		Vector<MediaDescriptor> newDescriptors = mapMediaDescriptors(sdp.getMediaDescriptors(), mediaTypes, masq_port);
+		Vector<MediaDescriptor> newDescriptors = mapMediaDescriptors(sdp.getMediaDescriptors(), masq_addr, mediaTypes, masq_port);
 		
 		sdp=sdp.withConnection(newConn, newDescriptors);
 		
@@ -306,7 +306,7 @@ public class SipMangler {
 	}
 
 	private static Vector<MediaDescriptor> mapMediaDescriptors(Vector<MediaDescriptor> descriptors,
-			String[] mediaTypes, int[] masq_port) {
+			String masq_addr, String[] mediaTypes, int[] masq_port) {
 		Vector<MediaDescriptor> result = new Vector<>(); 
 			  
 		for (MediaDescriptor descriptor : descriptors) {
@@ -321,7 +321,10 @@ public class SipMangler {
 						// Masquerade the port
 						MediaField newMedia = 
 							new MediaField(mf.getMediaType(), masq_port[i], 0, mf.getTransport(), mf.getFormats());
-						newDescriptor = new MediaDescriptor(newMedia, descriptor.getConnection(), descriptor.getAttributes());
+						// Masquerade the address, if the media does not use the one of the session
+						ConnectionField conn = descriptor.getConnection();
+						ConnectionField newConn = conn == null ? null : mapConnection(conn, masq_addr);
+						newDescriptor = new MediaDescriptor(newMedia, newConn, descriptor.getAttributes());
 						break createDescriptor;
 					}
 				}

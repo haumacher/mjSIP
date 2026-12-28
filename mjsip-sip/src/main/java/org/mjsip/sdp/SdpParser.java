@@ -156,18 +156,26 @@ class SdpParser extends Parser {
 		if (sf!=null) return new AttributeField(sf); else return null;
 	}
 
+	/** Returns the position of the first media description.
+	 *  @return the start of the first line with a media field, or the length of the given SDP, if there is none. */
+	static int indexOfMedia(String sdp) {
+		if (sdp.startsWith("m=")) return 0;
+		int lineEnd=sdp.indexOf("\nm=");
+		return lineEnd<0 ? sdp.length() : lineEnd+1;
+	}
+
 	/** Returns the first MediaDescriptor.
 	 *  @return the first MediaDescriptor, or null if no MediaDescriptor is found. */
 	public MediaDescriptor parseMediaDescriptor() {
 		MediaField m=parseMediaField();
 		if (m==null) return null;
 		int begin=index;
-		int end=str.indexOf("\nm",begin);
-		if (end<0) end=str.length(); else end++;
-		index=end;
-		SdpParser par=new SdpParser(str.substring(begin,end));
-		ConnectionField c=par.parseConnectionField();
+		String media=str.substring(begin);
+		media=media.substring(0,indexOfMedia(media));
+		index=begin+media.length();
+		ConnectionField c=new SdpParser(media).parseConnectionField();
 		Vector<AttributeField> av = new Vector<>();
+		SdpParser par=new SdpParser(media);
 		AttributeField a=par.parseAttributeField();
 		while (a!=null) {
 			av.addElement(a);

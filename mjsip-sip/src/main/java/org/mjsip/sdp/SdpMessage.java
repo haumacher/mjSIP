@@ -149,72 +149,83 @@ public class SdpMessage {
 		_key = null;
 	}
 
-	/** Creates a new SDP message.
-	  * @param sdp the SDP message */
+	/**
+	 * Creates a new SDP message.
+	 * 
+	 * <p>
+	 * The parser is tolerant regarding the order of fields. Fields that are only defined for the
+	 * session are even found, if they follow the media descriptions. All other fields after the first
+	 * <code>m=</code> line belong to the media description they are part of.
+	 * </p>
+	 * 
+	 * @param sdp
+	 *        the SDP message
+	 */
 	public SdpMessage(String sdp) {
-		SdpParser par=new SdpParser(sdp);
+		int mediaStart = SdpParser.indexOfMedia(sdp);
+		String session = sdp.substring(0, mediaStart);
+
 		// parse mandatory fields
-		SdpField version = par.parseSdpField('v');
+		SdpField version = new SdpParser(sdp).parseSdpField('v');
 		if (version == null)
 			version = new SdpField('v', "0");
 		_version = version;
 
-		OriginField origin = par.parseOriginField();
+		OriginField origin = new SdpParser(sdp).parseOriginField();
 		if (origin == null)
 			origin = new OriginField("unknown");
 		_origin = origin;
 
-		SessionNameField sessionName = par.parseSessionNameField();
+		SessionNameField sessionName = new SdpParser(sdp).parseSessionNameField();
 		if (sessionName == null)
 			sessionName = new SessionNameField("-");
 		_sessionName = sessionName;
 
-		_info = par.parseSdpField('i');
-		_uri = par.parseSdpField('u');
-		_email = par.parseSdpField('e');
-		_phone = par.parseSdpField('p');
-		_connection = par.parseConnectionField();
+		_info = new SdpParser(session).parseSdpField('i');
+		_uri = new SdpParser(sdp).parseSdpField('u');
+		_email = new SdpParser(sdp).parseSdpField('e');
+		_phone = new SdpParser(sdp).parseSdpField('p');
+
+		// Note: Without a connection for the session, there must be one in each media description. The
+		// first one is used as default in that case.
+		_connection = new SdpParser(sdp).parseConnectionField();
 		if (_connection == null)
 			_connection = new ConnectionField(AddressType.IP4, "0.0.0.0");
+
 		Vector<SdpField> bb = new Vector<>();
-		SdpField b=par.parseSdpField('b');
-		while (b!=null) {
+		SdpParser bandwidthParser = new SdpParser(session);
+		SdpField b;
+		while ((b = bandwidthParser.parseSdpField('b')) != null) {
 			bb.add(b);
-			b=par.parseSdpField('b');
 		}
-		if (bb.size() > 0)
-			_bandwidthInfos = bb.toArray(new SdpField[0]);
-		else {
-			_bandwidthInfos = null;
-		}
+		_bandwidthInfos = bb.isEmpty() ? null : bb.toArray(new SdpField[0]);
 
 		Vector<TimeDescription> tt = new Vector<>();
-		TimeField t=par.parseTimeField();
-		while (t!=null) {
+		SdpParser timeParser = new SdpParser(sdp);
+		TimeField t;
+		while ((t = timeParser.parseTimeField()) != null) {
 			tt.add(new TimeDescription(t));
-			t=par.parseTimeField();
 		}
-		if (tt.size() > 0)
-			_timeDescriptions = tt.toArray(new TimeDescription[0]);
-		else {
-			_timeDescriptions = null;
-		}
-		_zone = par.parseSdpField('z');
-		_key = par.parseKeyField();
+		_timeDescriptions = tt.isEmpty() ? null : tt.toArray(new TimeDescription[0]);
+
+		_zone = new SdpParser(sdp).parseSdpField('z');
+		_key = new SdpParser(session).parseKeyField();
+
 		// parse session attributes
-		//av=new Vector();   
-		while (par.hasMore() && par.startsWith("a=")) {
-			AttributeField attribute=par.parseAttributeField();
-			_attributeFields.addElement(new AttributeField(attribute));
+		SdpParser attributeParser = new SdpParser(session);
+		AttributeField attribute;
+		while ((attribute = attributeParser.parseAttributeField()) != null) {
+			_attributeFields.addElement(attribute);
 		}
+
 		// parse media descriptors
-		//media=new Vector();
+		SdpParser mediaParser = new SdpParser(sdp, mediaStart);
 		MediaDescriptor md;
-		while ((md=par.parseMediaDescriptor())!=null) {
+		while ((md = mediaParser.parseMediaDescriptor()) != null) {
 			addMediaDescriptor(md);
 		}
-	} 
-	
+	}
+
 	/**
 	 * A copy of this {@link SdpMessage} with a replaced connection field.
 	 */
@@ -269,9 +280,25 @@ public class SdpMessage {
 		return _sessionName;
 	}
 
-	/** Gets the connection-information 'c' field */
+	/**
+	 * Gets the connection-information 'c' field of the session.
+	 * 
+	 * @see #getConnection(MediaDescriptor)
+	 */
 	public ConnectionField getConnection() {
 		return _connection;
+	}
+
+	/**
+	 * The connection to use for the given media of this message.
+	 * 
+	 * <p>
+	 * A connection given in the media description overrides the one of the session.
+	 * </p>
+	 */
+	public ConnectionField getConnection(MediaDescriptor media) {
+		ConnectionField connection = media.getConnection();
+		return connection != null ? connection : getConnection();
 	}
 
 	/** Gets the time 't' field */

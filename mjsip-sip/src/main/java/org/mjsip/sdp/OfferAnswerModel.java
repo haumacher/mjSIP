@@ -168,6 +168,13 @@ public class OfferAnswerModel {
 
 		List<String> answerFormats = intersection(localMedia.getFormatList(), remote.getMediaField().getFormatList());
 
+		if (answerFormats.isEmpty()) {
+			// Reject the media: The port must be zero, the formats are ignored but must not be empty.
+			MediaField rejected = new MediaField(localMedia.getMediaType(), 0, 0,
+					remote.getMediaField().getTransport(), remote.getMediaField().getFormatList());
+			return new MediaDescriptor(rejected, null, new Vector<>());
+		}
+
 		// Only offer last common format to enforce using the format with the maximum sample rate.
 		answerFormats = answerFormats.subList(answerFormats.size() - 1, answerFormats.size());
 
