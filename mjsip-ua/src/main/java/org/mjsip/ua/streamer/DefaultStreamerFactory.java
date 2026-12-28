@@ -36,4 +36,9 @@ public class DefaultStreamerFactory implements StreamerFactory {
 		return new AudioStreamer(executor, flow_spec, _tx, _rx, _options);
 	}
 
+	@Override
+	public boolean supportsSrtp(String mediaType) {
+		return true;
+	}
+
 }

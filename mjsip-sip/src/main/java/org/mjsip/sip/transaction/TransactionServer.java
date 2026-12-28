@@ -24,6 +24,7 @@ package org.mjsip.sip.transaction;
 
 import java.util.concurrent.ScheduledFuture;
 
+import org.mjsip.sdp.SdesOfferAnswerModel;
 import org.mjsip.sip.message.SipMessage;
 import org.mjsip.sip.message.SipResponses;
 import org.mjsip.sip.provider.ConnectionId;
@@ -155,7 +156,7 @@ public class TransactionServer extends Transaction {
 	@Override
 	public void onReceivedMessage(SipProvider provider, SipMessage msg) {
 		if (LOG.isDebugEnabled()) {
-			LOG.debug("Transaction {}:{}", transaction_id, msg);
+			LOG.debug("Transaction {}:{}", transaction_id, SdesOfferAnswerModel.withoutKeys(msg));
 		}
 
 		if (msg.isRequest()) {

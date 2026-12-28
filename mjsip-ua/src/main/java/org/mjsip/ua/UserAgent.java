@@ -32,10 +32,15 @@ import org.mjsip.media.MediaDesc;
 import org.mjsip.media.MediaSpec;
 import org.mjsip.media.MediaStreamer;
 import org.mjsip.pool.PortPool;
+import org.mjsip.rtp.SrtpKey;
+import org.mjsip.rtp.SrtpSession;
+import org.mjsip.sdp.AttributeField;
 import org.mjsip.sdp.MediaDescriptor;
 import org.mjsip.sdp.OfferAnswerModel;
+import org.mjsip.sdp.SdesOfferAnswerModel;
 import org.mjsip.sdp.SdpMessage;
 import org.mjsip.sdp.field.ConnectionField;
+import org.mjsip.sdp.field.CryptoAttributeField;
 import org.mjsip.sdp.field.MediaField;
 import org.mjsip.sip.address.NameAddress;
 import org.mjsip.sip.address.SipURI;
@@ -91,6 +96,9 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 	
 	/** Active media streamers, as table of: (String)media-->(MediaStreamer)media_streamer */
 	private Map<String, MediaStreamer> _mediaSessions = new HashMap<>();
+
+	/** The flows of the active media sessions by media type. */
+	private final Map<String, FlowSpec> _flows = new HashMap<>();
 	
 	/** UserAgent listener */
 	private final UserAgentListener listener;
@@ -111,16 +119,71 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 		this._config=uaConfig;
 	}
 
-	/** Gets SessionDescriptor from Vector of MediaSpec. */
-	private SdpMessage getSessionDescriptor(AddressType addressType) {
+	/** The media to offer to the remote party. */
+	private SdpMessage createOffer(AddressType addressType) {
+		return createSessionDescriptor(addressType, true);
+	}
+
+	/** The answer to the media offered by the remote party. */
+	private SdpMessage createAnswer(SdpMessage remoteSdp) {
+		return OfferAnswerModel.matchSdp(createSessionDescriptor(remoteSdp.getAddressType(), false), remoteSdp);
+	}
+
+	/**
+	 * Describes the local media.
+	 * 
+	 * <p>
+	 * Encryption keys are created for each description, since they must not be used in multiple calls.
+	 * </p>
+	 * 
+	 * @param offer
+	 *        Whether the result is sent to the remote party. Otherwise, it describes what can be used to
+	 *        answer an offer.
+	 */
+	private SdpMessage createSessionDescriptor(AddressType addressType, boolean offer) {
 		String owner=_config.getSipUser();
 		String mediaAddr = _config.getMediaAddr();
 		String media_addr=(mediaAddr!=null)? mediaAddr : sip_provider.getViaAddress(addressType);
 		SdpMessage sdp=SdpMessage.createSdpMessage(owner, media_addr);
 		for (MediaDesc md : _mediaAgent.getCallMedia()) {
-			sdp.addMediaDescriptor(md.toMediaDescriptor());
+			MediaDescriptor descriptor = md.toMediaDescriptor();
+			boolean srtpSupported = _mediaAgent.supportsSrtp(md.getMediaType());
+			if (_config.isSrtp()) {
+				if (offer && !srtpSupported) {
+					LOG.warn("Not offering media that cannot be encrypted: {}", md.getMediaType());
+					continue;
+				}
+				descriptor = withTransport(descriptor, SdesOfferAnswerModel.SECURE_TRANSPORT);
+			} else if (SdesOfferAnswerModel.isSecure(descriptor)) {
+				// The media was copied from the remote party.
+				descriptor = withTransport(descriptor, "RTP/AVP");
+			}
+			if (srtpSupported && (_config.isSrtp() || !offer)) {
+				int tag = 1;
+				for (SrtpKey.Suite suite : SrtpKey.Suite.values()) {
+					descriptor.addAttribute(SrtpKey.generate(suite).toAttribute(tag++));
+				}
+			}
+			sdp.addMediaDescriptor(descriptor);
 		}
 		return sdp;
+	}
+
+	private static MediaDescriptor withTransport(MediaDescriptor descriptor, String transport) {
+		MediaField media = descriptor.getMediaField();
+		return new MediaDescriptor(
+			new MediaField(media.getMediaType(), media.getPort(), 0, transport, media.getFormatList()),
+			descriptor.getConnection(), descriptor.getAttributes());
+	}
+
+	/** Whether the given answer contains a media that is not rejected. */
+	private static boolean hasMedia(Vector<MediaDescriptor> answer) {
+		for (MediaDescriptor media : answer) {
+			if (media.getMediaField().getPort() != 0) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Gets a NameAddress based on an input string.
@@ -168,7 +231,7 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 		AddressType addressType = callee.getAddress().toSipURI().getAddressType();
 		
 		// new call
-		SdpMessage sdp=_config.getNoOffer()? null : getSessionDescriptor(addressType);
+		SdpMessage sdp=_config.getNoOffer()? null : createOffer(addressType);
 
 		call = new ExtendedCall(sip_provider, new SipUser(_config.getUserURI(), _config.getAuthUser(),
 				_config.getAuthRealm(), _config.getAuthPasswd()),this);      
@@ -215,8 +278,23 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 		
 		// new sdp
 		SdpMessage remoteDescriptor = call.getRemoteSessionDescriptor();
-		AddressType addressType = remoteDescriptor.getConnection().getAddressType();
-		SdpMessage newSdp = OfferAnswerModel.matchSdp(getSessionDescriptor(addressType), remoteDescriptor);
+		if (remoteDescriptor == null) {
+			// The caller expects the offer in the response, its answer is received with the confirmation.
+			call.accept(createOffer(AddressType.DEFAULT));
+			return;
+		}
+		SdpMessage newSdp = createAnswer(remoteDescriptor);
+		boolean encryption = _config.isSrtp()
+			|| remoteDescriptor.getMediaDescriptors().stream().anyMatch(SdesOfferAnswerModel::isSecure);
+		if (encryption && !hasMedia(newSdp.getMediaDescriptors())) {
+			LOG.warn("Refusing call, encryption required={}, offered: {}", _config.isSrtp(),
+				SdesOfferAnswerModel.withoutKeys(remoteDescriptor.getMediaDescriptors()));
+			call.refuse(SipResponses.NOT_ACCEPTABLE_HERE);
+			call=null;
+			closeMediaSessions();
+			if (listener!=null) listener.onUaCallFailed(this, "No usable media offered");
+			return;
+		}
 		// accept
 		call.accept(newSdp);
 	}
@@ -281,17 +359,17 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 		// calculate media descriptor product
 		Vector<MediaDescriptor> localMedia = localSdp.getMediaDescriptors();
 		Vector<MediaDescriptor> remoteMedia = remoteSdp.getMediaDescriptors();
-		Vector<MediaDescriptor> matchingMedia = OfferAnswerModel.matchMedia(localMedia,remoteMedia);
+		Vector<MediaDescriptor> matchingMedia = matchMedia(localSdp, remoteSdp);
 		
 		if (LOG.isDebugEnabled()) {
 			for (MediaDescriptor desc : localMedia) {
-				LOG.debug("Local media: {}", desc);
+				LOG.debug("Local media: {}", SdesOfferAnswerModel.withoutKeys(desc));
 			}
 			for (MediaDescriptor desc : remoteMedia) {
-				LOG.debug("Remote media: {}", desc);
+				LOG.debug("Remote media: {}", SdesOfferAnswerModel.withoutKeys(desc));
 			}
 			for (MediaDescriptor desc : matchingMedia) {
-				LOG.debug("Matching media: {}", desc);
+				LOG.debug("Matching media: {}", SdesOfferAnswerModel.withoutKeys(desc));
 			}
 		}
 		
@@ -329,6 +407,7 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 			// Start the new stream.
 			if (streamer.start()) {
 				_mediaSessions.put(mediaType, streamer);
+				_flows.put(mediaType, flow_spec);
 				
 				String codec = flow_spec.getMediaSpec().getCodec();
 				if (listener!=null) listener.onUaMediaSessionStarted(this,mediaType,codec);
@@ -336,12 +415,52 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 		}
 	}
 
+	/** Whether encryption is required, but was not negotiated. */
+	private boolean isEncryptionMissing(Call call) {
+		return _config.isSrtp()
+			&& !hasMedia(matchMedia(call.getLocalSessionDescriptor(), call.getRemoteSessionDescriptor()));
+	}
+
+	private static Vector<MediaDescriptor> matchMedia(SdpMessage localSdp, SdpMessage remoteSdp) {
+		return OfferAnswerModel.matchMedia(localSdp.getMediaDescriptors(), remoteSdp.getMediaDescriptors());
+	}
+
+	/** Continues the running media sessions with the keys negotiated when modifying the call. */
+	private void updateKeys(SdpMessage localSdp, SdpMessage remoteSdp) {
+		if (localSdp == null || remoteSdp == null) {
+			return;
+		}
+		for (MediaDescriptor matching : matchMedia(localSdp, remoteSdp)) {
+			String mediaType = matching.getMediaField().getMediaType();
+			FlowSpec flow = _flows.get(mediaType);
+			if (flow == null || flow.getSrtp() == null) {
+				continue;
+			}
+			AttributeField crypto = matching.getAttribute("crypto");
+			if (crypto != null) {
+				int tag = new CryptoAttributeField(crypto).getTag();
+				flow.getSrtp().setKeys(SdesOfferAnswerModel.getKey(matching, tag),
+					SdesOfferAnswerModel.getKey(remoteSdp.getMediaDescriptor(mediaType), tag));
+			}
+		}
+	}
+
+	/** The encryption of the given media, <code>null</code> if it is not encrypted. */
+	private static SrtpSession createSrtpSession(MediaDescriptor matching, MediaDescriptor remote) {
+		AttributeField crypto = matching.getAttribute("crypto");
+		if (crypto == null) {
+			return null;
+		}
+		int tag = new CryptoAttributeField(crypto).getTag();
+		return new SrtpSession(SdesOfferAnswerModel.getKey(matching, tag), SdesOfferAnswerModel.getKey(remote, tag));
+	}
+
 	private FlowSpec buildFlowSpec(String mediaType, MediaDescriptor remoteDescriptor, MediaDescriptor matchingDescriptor, FlowSpec.Direction dir, String remote_address) {
 		MediaField mediaField=matchingDescriptor.getMediaField();
 		String transport=mediaField.getTransport();
 		List<String> formatList = mediaField.getFormatList();
 		if (formatList.isEmpty()) {
-			LOG.warn("No matching formats found to establish flow: {}", remoteDescriptor);
+			LOG.warn("No matching formats found to establish flow: {}", SdesOfferAnswerModel.withoutKeys(remoteDescriptor));
 			return null;
 		}
 		
@@ -353,9 +472,10 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 		MediaSpec media_spec = findMatchingMediaSpec(mediaType, avp);
 		
 		if (local_port!=0 && remote_port!=0 && media_spec!=null) {
-			return new FlowSpec(mediaType,media_spec,local_port,remote_address,remote_port, dir);
+			return new FlowSpec(mediaType,media_spec,local_port,remote_address,remote_port, dir,
+				createSrtpSession(matchingDescriptor, remoteDescriptor));
 		} else {
-			LOG.warn("No matching media found (local_port={}, remote_port={}, remoteDescriptor={}).", local_port, remote_port, remoteDescriptor);
+			LOG.warn("No matching media found (local_port={}, remote_port={}, remoteDescriptor={}).", local_port, remote_port, SdesOfferAnswerModel.withoutKeys(remoteDescriptor));
 			return null;
 		}
 	}
@@ -382,6 +502,7 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 			if (listener!=null) listener.onUaMediaSessionStopped(this,entry.getKey());
 		}
 		_mediaSessions.clear();
+		_flows.clear();
 		if (_mediaAgent != null) {
 			_mediaAgent.releaseMediaPorts(_portPool);
 			_mediaAgent = null;
@@ -429,7 +550,9 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 		}
 		
 		if (listener!=null) {
-			listener.onUaIncomingCall(this,callee,caller,MediaDesc.parseDescriptors(remoteSdp.getMediaDescriptors()));
+			// Note: The caller may leave the offer to the callee.
+			MediaDesc[] media = remoteSdp == null ? new MediaDesc[0] : MediaDesc.parseDescriptors(remoteSdp.getMediaDescriptors());
+			listener.onUaIncomingCall(this,callee,caller,media);
 		}
 	}
 
@@ -442,9 +565,16 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 			return;  
 		}
 		LOG.debug("Received RE-INVITE/MODIFY.");
+		if (remoteSdp != null && _flows.values().stream().anyMatch(flow -> flow.getSrtp() != null)
+				&& !hasMedia(matchMedia(call.getLocalSessionDescriptor(), remoteSdp))) {
+			LOG.warn("Refusing to continue the call without encryption.");
+			call.refuseModify(SipResponses.NOT_ACCEPTABLE_HERE);
+			return;
+		}
 		// to be implemented.
 		// currently it simply accepts the session changes (see method onCallModify() in CallListenerAdapter)
 		super.onCallModify(call,remoteSdp,invite);
+		updateKeys(call.getLocalSessionDescriptor(), remoteSdp);
 	}
 
 	/** From CallListener. Callback function called when arriving a 183 Session Progress */
@@ -495,11 +625,21 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 		LOG.debug("Call accepted: {}", call.getRemoteSessionDescriptor().getOrigin().getValue());
 		
 		if (_config.getNoOffer()) {
-			AddressType addressType = remoteSdp.getAddressType();
-			SdpMessage answerSdp = OfferAnswerModel.matchSdp(getSessionDescriptor(addressType), remoteSdp);         
-			call.confirm2xxWithAnswer(answerSdp);
+			call.confirm2xxWithAnswer(createAnswer(remoteSdp));
 		}
 		
+		if (isEncryptionMissing(call)) {
+			LOG.warn("Terminating call, encrypted media was not accepted.");
+			if (call==call_transfer) {
+				call_transfer=null;
+				call.hangup();
+				this.call.notify(SipResponses.NOT_ACCEPTABLE_HERE, null);
+			} else {
+				hangup();
+			}
+			return;
+		}
+
 		if (listener!=null) listener.onUaCallAccepted(this);
 
 		startMediaSessions();
@@ -518,6 +658,12 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 		}
 		LOG.debug("Call confirmed: {}", call.getRemoteSessionDescriptor().getOrigin().getValue());
 
+		if (isEncryptionMissing(call)) {
+			LOG.warn("Terminating call, encrypted media was not accepted.");
+			hangup();
+			return;
+		}
+
 		if (listener!=null) listener.onUaCallConfirmed(this);
 		
 		startMediaSessions();
@@ -529,6 +675,7 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 		LOG.debug("onCallModifyAccepted()");
 		if (call!=this.call) {  LOG.debug("NOT the current call");  return;  }
 		LOG.debug("RE-INVITE-ACCEPTED/CALL");
+		updateKeys(call.getLocalSessionDescriptor(), sdp);
 	}
 
 	/** From CallListener. Callback function called when arriving a 4xx (re-invite/modify failure) */
@@ -562,7 +709,12 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 		if (call!=this.call) {  LOG.debug("NOT the current call");  return;  }
 		LOG.debug("REDIRECTION ({})", reason);
 		NameAddress first_contact=NameAddress.parse((String)contact_list.elementAt(0));
-		call.call(first_contact); 
+		if (_config.getNoOffer()) {
+			call.call(first_contact);
+		} else {
+			// Note: The keys in the original offer are known to the party that redirected the call.
+			call.call(first_contact, createOffer(first_contact.getAddress().toSipURI().getAddressType()));
+		}
 	}
 
 	/** From CallListener. Callback function called when arriving a CANCEL request */
@@ -644,6 +796,7 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 		// to be implemented.
 		// currently it simply accepts the session changes (see method onCallModify() in CallListenerAdapter)
 		super.onCallUpdate(call,sdp,update);
+		updateKeys(call.getLocalSessionDescriptor(), sdp);
 	}
 
 
@@ -656,7 +809,7 @@ public class UserAgent extends CallListenerAdapter implements SipProviderListene
 		call.acceptTransfer();
 		call_transfer=new ExtendedCall(sip_provider,new SipUser(_config.getUserURI()),this);
 		AddressType addressType = ConnectionField.addressType(refer_to.getAddress().getSpecificPart());
-		call_transfer.call(refer_to,getSessionDescriptor(addressType));
+		call_transfer.call(refer_to,createOffer(addressType));
 	}
 
 	/** From ExtendedCallListener. Callback function called when a call transfer is accepted. */

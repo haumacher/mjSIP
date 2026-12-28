@@ -18,6 +18,18 @@ public interface StaticOptions {
 	boolean getNoOffer();
 
 	/**
+	 * Whether all media must be encrypted with SRTP.
+	 * 
+	 * <p>
+	 * If set, encrypted media is offered in outgoing calls, and calls without encryption are refused.
+	 * Otherwise, media is only encrypted if the remote party offers it.
+	 * </p>
+	 */
+	default boolean isSrtp() {
+		return false;
+	}
+
+	/**
 	 * Response time in seconds; it is the maximum time the user can wait before responding to an
 	 * incoming call; after such time the call is automatically declined (refused).
 	 * 
@@ -76,6 +88,11 @@ public interface StaticOptions {
 			@Override
 			public boolean getNoOffer() {
 				return StaticOptions.this.getNoOffer();
+			}
+			
+			@Override
+			public boolean isSrtp() {
+				return StaticOptions.this.isSrtp();
 			}
 			
 			@Override

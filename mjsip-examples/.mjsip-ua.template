@@ -105,6 +105,12 @@ do-register=yes
 # Default value: no-offer=no
 #no-offer=yes
 
+# Whether all media must be encrypted with SRTP. Calls without encryption are refused.
+# Otherwise, media is only encrypted if the remote party offers it.
+# Note: The keys are exchanged in the SIP messages, use TLS as transport to keep them secret.
+# Default value: srtp=no
+#srtp=yes
+
 # Whether using audio.
 # Default value: audio=no
 #audio=yes

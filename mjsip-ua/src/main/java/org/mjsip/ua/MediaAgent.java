@@ -62,6 +62,15 @@ public class MediaAgent {
 	}
 
 	/**
+	 * Whether media of the given type can be encrypted.
+	 * 
+	 * @see StreamerFactory#supportsSrtp(String)
+	 */
+	public boolean supportsSrtp(String mediaType) {
+		return _streamerFactory.supportsSrtp(mediaType);
+	}
+
+	/**
 	 * Releases ports previously allocated using {@link #allocateMediaPorts(PortPool)}.
 	 * 
 	 * @param portPool The pool to put ports back to.

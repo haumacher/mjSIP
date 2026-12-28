@@ -39,6 +39,7 @@ import org.mjsip.media.tx.AudioTXHandle;
 import org.mjsip.media.tx.AudioTransmitter;
 import org.mjsip.rtp.AmrRtpPayloadFormat;
 import org.mjsip.rtp.RtpControl;
+import org.mjsip.rtp.SrtpSession;
 import org.mjsip.sound.Codec;
 import org.slf4j.LoggerFactory;
 import org.zoolu.net.SocketAddress;
@@ -111,6 +112,9 @@ public class AudioStreamer implements MediaStreamer, RtpStreamSenderListener, Rt
 	/** RTCP */
 	private final RtpControl rtp_control;
 
+	/** UDP socket for RTCP */
+	private final UdpSocket rtcp_socket;
+
 	private Executor _executor;
 
 	/**
@@ -174,7 +178,8 @@ public class AudioStreamer implements MediaStreamer, RtpStreamSenderListener, Rt
 		
 		try {
 			// 5) udp socket
-			udp_socket = new UdpSocket(flow_spec.getLocalPort());
+			SrtpSession srtp = flow_spec.getSrtp();
+			udp_socket = srtp == null ? new UdpSocket(flow_spec.getLocalPort()) : srtp.createRtpSocket(flow_spec.getLocalPort());
 			
 			// 6) sender
 			String remote_addr = flow_spec.getRemoteAddress();
@@ -195,8 +200,11 @@ public class AudioStreamer implements MediaStreamer, RtpStreamSenderListener, Rt
 
 			// RTCP
 			if (options.rtp()) {
-				rtp_control = new RtpControl(null, udp_socket.getLocalPort() + 1, remote_addr, remote_port + 1);
+				int rtcp_port = udp_socket.getLocalPort() + 1;
+				rtcp_socket = srtp == null ? new UdpSocket(rtcp_port) : srtp.createRtcpSocket(rtcp_port);
+				rtp_control = new RtpControl(null, rtcp_socket, remote_addr, remote_port + 1);
 			} else {
+				rtcp_socket = null;
 				rtp_control = null;
 			}
 
@@ -294,7 +302,10 @@ public class AudioStreamer implements MediaStreamer, RtpStreamSenderListener, Rt
 			// Ignore.
 		}
 		udp_socket.close();
-		if (rtp_control!=null) rtp_control.halt();
+		if (rtp_control!=null) {
+			rtp_control.halt();
+			rtcp_socket.close();
+		}
 		return true;
 	}
 

@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Vector;
 
+import org.mjsip.sdp.field.CryptoAttributeField;
 import org.mjsip.sdp.field.MediaField;
 import org.zoolu.util.VectorUtils;
 
@@ -168,7 +169,12 @@ public class OfferAnswerModel {
 
 		List<String> answerFormats = intersection(localMedia.getFormatList(), remote.getMediaField().getFormatList());
 
-		if (answerFormats.isEmpty()) {
+		// Note: An encrypted media must neither be answered nor continued without encryption.
+		boolean secure = SdesOfferAnswerModel.isSecure(remote);
+		CryptoAttributeField crypto = secure ? SdesOfferAnswerModel.matchCrypto(local, remote) : null;
+		boolean transportMismatch = secure ? crypto == null : SdesOfferAnswerModel.isSecure(local);
+
+		if (answerFormats.isEmpty() || transportMismatch) {
 			// Reject the media: The port must be zero, the formats are ignored but must not be empty.
 			MediaField rejected = new MediaField(localMedia.getMediaType(), 0, 0,
 					remote.getMediaField().getTransport(), remote.getMediaField().getFormatList());
@@ -189,11 +195,11 @@ public class OfferAnswerModel {
 			}
 		}
 		MediaField answerMedia = new MediaField(localMedia.getMediaType(), localMedia.getPort(), 0,
-				localMedia.getTransport(), answerFormats);
+				secure ? remote.getMediaField().getTransport() : localMedia.getTransport(), answerFormats);
+		if (crypto != null) {
+			answerAttributes.addElement(crypto);
+		}
 		MediaDescriptor answer = new MediaDescriptor(answerMedia, null, answerAttributes);
-		
-		// select other attributes
-		//answer_md.addAttributes(SdesOfferAnswerModel.makeCryptoAttributeProduct(start_md,offer_md));     
 		
 		return answer;
 	}

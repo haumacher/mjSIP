@@ -3,6 +3,21 @@
 The section of a version is published on its [release page](https://github.com/haumacher/mjSIP/releases). There, 
 you also find the notes of the versions before 2.0.1.
 
+## 2.1.0
+
+### New features
+- **Encrypted calls** (#7): Audio is encrypted with SRTP, if the remote party offers it. With the new option `--srtp yes`, 
+  encryption is offered in outgoing calls, and calls without encryption are refused. The keys are only secret, if SIP is 
+  transmitted with TLS (see README, "Encrypted media").
+
+### Bug fixes
+- **Incoming calls without an offer**: Calls in which the caller leaves the choice of the media to the called party failed 
+  with a `NullPointerException`.
+
+### Upgrade hints
+- A custom `StreamerFactory` refuses encrypted-only calls, until it uses the sockets of `FlowSpec.getSrtp()` and overrides 
+  `supportsSrtp()`.
+
 ## 2.0.6
 
 This release makes the stack robust against malformed messages from the network, and fixes calls that were left without 
