@@ -29,6 +29,7 @@ import org.mjsip.sip.address.NameAddress;
 import org.mjsip.sip.address.SipNameAddress;
 import org.mjsip.sip.address.SipURI;
 import org.mjsip.sip.authentication.DigestAuthentication;
+import org.mjsip.sip.header.AllowHeader;
 import org.mjsip.sip.header.AuthorizationHeader;
 import org.mjsip.sip.header.CSeqHeader;
 import org.mjsip.sip.header.ContactHeader;
@@ -218,6 +219,7 @@ public class RegistrationClient implements TransactionClientListener {
 		String call_id=_sipProvider.pickCallId();
 		SipMessage req = _sipProvider.messageFactory().createRegisterRequest(_registrarUri, _toNAddr, _fromNAddr,
 				_contactNAddr, call_id);
+		addAllowHeader(req);
 
 		if (_routeUri != null) {
 			req.addRouteHeader(new RouteHeader(new NameAddress(_routeUri)));
@@ -254,6 +256,15 @@ public class RegistrationClient implements TransactionClientListener {
 	}
 
 
+	/** Announces the methods configured for the {@link SipProvider}. */
+	private void addAllowHeader(SipMessage req) {
+		String[] allowedMethods = _sipProvider.sipConfig().getAllowedMethods();
+		if (allowedMethods != null && allowedMethods.length > 0) {
+			req.setAllowHeader(new AllowHeader(allowedMethods));
+		}
+	}
+
+
 	/** Unregisters all contacts with the registrar server.
 	  * It performs an unregistration (registration with 0 secs as expiration time) using '*' as contact address. */
 	public void unregisterall() {
@@ -261,6 +272,7 @@ public class RegistrationClient implements TransactionClientListener {
 		NameAddress user=new NameAddress(_toNAddr);
 		String call_id=_sipProvider.pickCallId();
 		SipMessage req=_sipProvider.messageFactory().createRegisterRequest(_registrarUri,_toNAddr,_fromNAddr,(NameAddress)null,call_id);
+		addAllowHeader(req);
 		//ContactHeader contact_star=new ContactHeader(); // contact is *
 		//req.setContactHeader(contact_star);
 		req.setExpiresHeader(new ExpiresHeader(String.valueOf(0)));
