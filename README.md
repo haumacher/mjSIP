@@ -48,7 +48,7 @@ The client part (user-agent) to initiate calls:
 <dependency>	
     <groupId>org.mjsip</groupId>
 	<artifactId>mjsip-ua</artifactId>
-    <version>2.0.5</version>
+    <version>2.0.6</version>
 </dependency>
 ```
 
@@ -57,7 +57,7 @@ The server part to implement VOIP servers:
 <dependency>	
     <groupId>org.mjsip</groupId>
 	<artifactId>mjsip-server</artifactId>
-    <version>2.0.5</version>
+    <version>2.0.6</version>
 </dependency>
 ```
 
