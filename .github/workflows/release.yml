@@ -3,7 +3,7 @@
 # The tag is created by `mvn release:clean release:prepare` (the tag is the version number, see
 # tagNameFormat of the maven-release-plugin in pom.xml), which also pushes it. This workflow then
 # builds and tests the tagged sources, deploys the artifacts, and creates the release page on GitHub
-# - the part done by `mvn release:perform` before. See HOWTO-RELEASE.md.
+# with the section of CHANGELOG.md - the part done by `mvn release:perform` before. See HOWTO-RELEASE.md.
 #
 # The deployment uses the token of the workflow. Optional repository secrets for signing the artifacts:
 #   GPG_PRIVATE_KEY   - ASCII-armored secret signing key (gpg --armor --export-secret-keys <key-id>)
@@ -57,6 +57,18 @@ jobs:
             exit 1
           fi
 
+      # Before deploying, since a published version cannot be replaced.
+      - name: Extract the release notes
+        run: |
+          version=$(mvn -B -q -N help:evaluate -Dexpression=project.version -DforceStdout)
+          version="${version%-SNAPSHOT}"
+          awk -v heading="## ${version}" '/^## /{found = ($0 == heading); next} found' CHANGELOG.md > "${RUNNER_TEMP}/notes.md"
+          if ! grep -q '[^[:space:]]' "${RUNNER_TEMP}/notes.md"; then
+            echo "::error::CHANGELOG.md has no section for version ${version}."
+            exit 1
+          fi
+          cat "${RUNNER_TEMP}/notes.md" | tee -a "${GITHUB_STEP_SUMMARY}"
+
       - name: Check whether artifacts can be signed
         run: |
           if [ -n "${GPG_PRIVATE_KEY}" ]; then
@@ -83,6 +95,6 @@ jobs:
 
       - name: Create the release page
         if: github.event_name == 'push'
-        run: gh release create "${GITHUB_REF_NAME}" --verify-tag --generate-notes
+        run: gh release create "${GITHUB_REF_NAME}" --verify-tag --notes-file "${RUNNER_TEMP}/notes.md" --generate-notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
