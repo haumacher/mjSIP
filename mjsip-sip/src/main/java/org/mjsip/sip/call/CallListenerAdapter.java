@@ -28,6 +28,7 @@ import org.mjsip.sdp.OfferAnswerModel;
 import org.mjsip.sdp.SdpMessage;
 import org.mjsip.sip.address.NameAddress;
 import org.mjsip.sip.message.SipMessage;
+import org.slf4j.LoggerFactory;
 
 /**
  * {@link CallListenerAdapter} implements {@link CallListener} providing a dummy implementation of
@@ -48,6 +49,8 @@ import org.mjsip.sip.message.SipMessage;
  * </p>
  */
 public class CallListenerAdapter implements ExtendedCallListener {
+
+	private static final org.slf4j.Logger LOG = LoggerFactory.getLogger(CallListenerAdapter.class);
 	
 	// ************************** Constructors ***************************
 
@@ -144,17 +147,25 @@ public class CallListenerAdapter implements ExtendedCallListener {
 	  * Callback function called when arriving an  INFO method. */ 
 	@Override
 	public void onCallInfo(Call call, String info_package, String content_type, byte[] body, SipMessage msg) {
-		switch (content_type) {
-		case "application/dtmf-relay": {
-			DTMFInfo dtmf = DTMFInfo.parse(msg.getStringBody());
-			onDtmfInfo(call, msg, dtmf);
-			break;
-		}
-		case "application/dtmf": {
-			DTMFInfo dtmf = new DTMFInfo(msg.getStringBody());
-			onDtmfInfo(call, msg, dtmf);
-			break;
-		}
+		String text = msg.getStringBody();
+		if (content_type != null && text != null) {
+			// Note: Media types are case-insensitive.
+			DTMFInfo dtmf;
+			if (content_type.equalsIgnoreCase("application/dtmf-relay")) {
+				dtmf = DTMFInfo.parse(text);
+			} else if (content_type.equalsIgnoreCase("application/dtmf")) {
+				dtmf = new DTMFInfo(text.trim());
+			} else {
+				dtmf = null;
+			}
+
+			if (dtmf != null) {
+				if (dtmf.getSignal() == null || dtmf.getSignal().isEmpty()) {
+					LOG.warn("Ignoring DTMF info without signal: {}", text);
+				} else {
+					onDtmfInfo(call, msg, dtmf);
+				}
+			}
 		}
 		// Hook for subclasses.
 	}
