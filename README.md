@@ -48,7 +48,7 @@ The client part (user-agent) to initiate calls:
 <dependency>	
     <groupId>org.mjsip</groupId>
 	<artifactId>mjsip-ua</artifactId>
-    <version>2.0.0</version>
+    <version>2.0.5</version>
 </dependency>
 ```
 
@@ -57,7 +57,7 @@ The server part to implement VOIP servers:
 <dependency>	
     <groupId>org.mjsip</groupId>
 	<artifactId>mjsip-server</artifactId>
-    <version>2.0.0</version>
+    <version>2.0.5</version>
 </dependency>
 ```
 
@@ -86,6 +86,10 @@ The library consists of the following modules, which can also be imported separa
 * mjsip-util
 
 To get an idea how to start, you can have a look into the [examples module](https://github.com/haumacher/mjSIP/tree/master/mjsip-examples/src/main/java/org/mjsip/examples). 
+
+## Release notes
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## Main changes since 1.8
 
