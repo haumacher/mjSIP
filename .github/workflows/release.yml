@@ -1,0 +1,88 @@
+# Deploys a release to the GitHub Packages of this repository when a release tag is pushed.
+#
+# The tag is created by `mvn release:clean release:prepare` (the tag is the version number, see
+# tagNameFormat of the maven-release-plugin in pom.xml), which also pushes it. This workflow then
+# builds and tests the tagged sources, deploys the artifacts, and creates the release page on GitHub
+# - the part done by `mvn release:perform` before. See HOWTO-RELEASE.md.
+#
+# The deployment uses the token of the workflow. Optional repository secrets for signing the artifacts:
+#   GPG_PRIVATE_KEY   - ASCII-armored secret signing key (gpg --armor --export-secret-keys <key-id>)
+#   GPG_PASSPHRASE    - passphrase of that key
+#
+# A manual run (workflow_dispatch) builds the selected branch without deploying, to check the build
+# and the signing secrets before cutting a release.
+
+name: Release to GitHub Packages
+
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Set up JDK, Maven settings and signing key
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: GITHUB_TOKEN
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+
+      - name: Check that the tag matches the project version
+        if: github.event_name == 'push'
+        run: |
+          version=$(mvn -B -q -N help:evaluate -Dexpression=project.version -DforceStdout)
+          echo "Tag: ${GITHUB_REF_NAME}, project version: ${version}"
+          if [ "${GITHUB_REF_NAME}" != "${version}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match project version ${version}."
+            exit 1
+          fi
+
+      - name: Check whether artifacts can be signed
+        run: |
+          if [ -n "${GPG_PRIVATE_KEY}" ]; then
+            echo "SIGN=-Psign" >> "${GITHUB_ENV}"
+          else
+            echo "::warning::The secret GPG_PRIVATE_KEY is not set, the artifacts are not signed."
+          fi
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+
+      - name: Build (dry run)
+        if: github.event_name != 'push'
+        run: mvn -B -ntp ${SIGN} clean verify
+        env:
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+
+      # Deploy at the end, to not publish some of the modules only, if the build of a later one fails.
+      - name: Deploy to GitHub Packages
+        if: github.event_name == 'push'
+        run: mvn -B -ntp ${SIGN} -DdeployAtEnd=true clean deploy
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+
+      - name: Create the release page
+        if: github.event_name == 'push'
+        run: gh release create "${GITHUB_REF_NAME}" --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
